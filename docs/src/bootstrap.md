@@ -46,9 +46,8 @@ WeightedParticleBelief()
 ## More on the Bootstrap Filter
 
 The [`BootstrapFilter`](@ref) is designed to be a sensible default choice for starting with particle filtering. The basic bootstrap filter approach was first described in "Novel approach to nonlinear / non-Gaussian Bayesian state estimation" by Gordon, Salmond, and Smith.
-If the normalized [effective sample size](@ref effective_sample_size) falls below `resample_threshold`, the filter resamples the belief using [`low_variance_sample`](@ref) and resets the weights to be uniform.
-Otherwise, the particles retain their relative weights.
-The filter then propagates each particle through the dynamics model and multiplies its weight by the likelihood of the observation.
+
+If the normalized [effective sample size](@ref effective_sample_size) falls below `resample_threshold`, the filter resamples the belief using [`low_variance_sample`](@ref) and resets the weights to be uniform. Otherwise, the particles retain their relative weights. The filter then propagates each particle through the dynamics model and multiplies its weight by the likelihood of the observation.
 
 The `BootstrapFilter` offers a modest level of customization. The most common need for customization is recovering from particle depletion. For this case, use the `postprocess` keyword argument to specify a function that can be used to check for depletion and recover. See the [Handling Particle Depletion](@ref) section for more information about this task. If more customization is needed, users should use the [`BasicParticleFilter`](@ref).
 
