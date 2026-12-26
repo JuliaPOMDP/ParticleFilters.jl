@@ -35,7 +35,7 @@ function (rw::POMDPReweighter)(b, a, particles, o)
             ws[i] = 0.0
         else
             sp = particles[i]
-            ws[i] = obs_weight(rw.m, s, a, sp, o)
+            ws[i] = _prior_weight(b, i) * obs_weight(rw.m, s, a, sp, o)
         end
     end
     return ws

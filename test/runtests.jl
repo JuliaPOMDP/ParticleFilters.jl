@@ -81,6 +81,28 @@ POMDPs.transition(::TerminalPOMDP, s, a) = Deterministic(s + a)
     @test all(particles(bp) .== 1)
 end
 
+@testset "bootstrap weights with conditional resampling" begin
+    pomdp = TerminalPOMDP()
+    dynamics(s, a, rng) = s + a
+    likelihood(s, a, sp, o) = pdf(Normal(sp), o)
+    for pf in (BootstrapFilter(dynamics, likelihood, 2), BootstrapFilter(pomdp, 2))
+        # Both states are nonterminal. With action 0 they stay put, and ESS/N ≈ 0.96.
+        b = WeightedParticleBelief([2, 4], [3.0, 2.0])
+        bp = update(pf, b, 0, 3.0)
+        @test pdf(bp, 2) ≈ 0.6 # equal likelihoods preserve the prior
+
+        # The next observation favors state 2 by a likelihood ratio of exp(2).
+        bpp = update(pf, bp, 0, 2.0)
+        @test weight(bpp, 1) / weight(bpp, 2) ≈ (3/2) * exp(2)
+
+        # Resampling copies the only positive-weight particle and resets both weights.
+        depleted = WeightedParticleBelief([2, 4], [1.0, 0.0])
+        resampled = update(pf, depleted, 0, 3.0)
+        @test particles(resampled) == [2, 2]
+        @test weights(resampled) ≈ fill(pdf(Normal(2), 3.0), 2)
+    end
+end
+
 @testset "alpha" begin
     # test specific method for alpha vector policies and particle beliefs
     pomdp = BabyPOMDP()
