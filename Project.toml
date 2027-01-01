@@ -23,7 +23,7 @@ ParticleFiltersGaussianFiltersExt = "GaussianFilters"
 [compat]
 AliasTables = "1.1.3"
 Documenter = "1.8.0"
-GaussianFilters = "0.1.3"
+GaussianFilters = "0.1.3, 0.2"
 POMDPLinter = "0.1"
 POMDPTools = "0.1, 1"
 POMDPs = "0.9, 1"
