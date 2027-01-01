@@ -3,6 +3,7 @@ using Documenter, ParticleFilters, POMDPs
 page_order = [
     "index.md",
     "bootstrap.md",
+    "raoblackwellized.md",
     "beliefs.md",
     "basic.md",
     "depletion.md",

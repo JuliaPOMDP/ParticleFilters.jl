@@ -7,7 +7,7 @@ import POMDPs: action, value
 
 using POMDPLinter: @implemented
 
-import POMDPTools.ModelTools:obs_weight
+import POMDPTools.ModelTools: obs_weight, update_info
 using StatsBase
 using LinearAlgebra
 using Random
@@ -26,6 +26,7 @@ export
     ParticleCollection,
     WeightedParticleBelief,
     BasicParticleFilter,
+    RaoBlackwellizedParticleFilter,
     UnweightedParticleFilter,
     BootstrapFilter
 
@@ -69,6 +70,7 @@ include("unweighted.jl")
 include("models.jl")
 include("postprocessing.jl")
 include("bootstrap.jl")
+include("raoblackwellized.jl")
 include("pomdps.jl")
 include("policies.jl")
 include("runfilter.jl")

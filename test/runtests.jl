@@ -97,3 +97,8 @@ end
     @test action(policy, b) == true
     @test isapprox(value(policy, b), -29.4557)
 end
+
+include("raoblackwellized.jl")
+if isdefined(Base, :get_extension)
+    include("gaussianfilters.jl")
+end
