@@ -46,6 +46,78 @@ complete particles, for example
 An existing weighted belief with the requested particle count keeps its weights.
 The standard `runfilter` interface also works.
 
+## Continuous localization with a unicycle
+
+A robot moves forward for one second and gets a noisy GPS reading of its
+position. How can that reading tell us which way the robot is facing?
+Each particle stores a heading ``ψ`` in `p.s` and a Gaussian belief over
+position ``r = (x, y)^\top`` in `p.θ`.
+
+For speed ``v`` and turn rate ``ω``, use the discrete-time model
+
+```math
+\begin{aligned}
+r_{t+1} &= r_t + v \Delta t
+    \begin{bmatrix}\cos ψ_t \\ \sin ψ_t\end{bmatrix} + w_t, \\
+ψ_{t+1} &= ψ_t + ω \Delta t + ε_t \pmod{2\pi}, \\
+o_{t+1} &= r_{t+1} + ν_{t+1}.
+\end{aligned}
+```
+
+The noises are independent, zero-mean Gaussians. Given a particle's heading
+history, the displacement is a known input. Both the position dynamics and
+the GPS measurement are then linear in position. With a Gaussian position
+prior, the Kalman filter computes the **exact conditional position belief**.
+The finite set of particles still approximates the joint belief.
+
+This example uses GaussianFilters.jl on Julia 1.9 or later. Start with a
+uniform heading and a position centered at the origin.
+
+```julia
+using ParticleFilters, POMDPTools, Random, LinearAlgebra, Statistics
+using ParticleFilters: RBParticle
+import GaussianFilters as GF
+
+dt = 1.0
+I2 = Matrix{Float64}(I, 2, 2)
+Q = 0.1^2 * I2  # position process noise covariance
+R = 0.2^2 * I2  # GPS noise covariance
+kf = GF.KalmanFilter(GF.LinearDynamicsModel(I2, I2, Q),
+                     GF.LinearObservationModel(I2, R))
+
+heading(ψ, a, rng) = rem2pi(ψ + a.ω*dt + 0.05*randn(rng), RoundNearest)
+displacement(ψ, a, ψp) = a.v * dt * [cos(ψ), sin(ψ)]
+up = RaoBlackwellizedParticleFilter(heading, kf, 1000;
+    control=displacement, resample_threshold=0, rng=MersenneTwister(42))
+
+prior = ImplicitDistribution(rng -> RBParticle(2π*rand(rng) - π,
+    GF.GaussianBelief(zeros(2), 0.5^2 * I2)))
+b = initialize_belief(up, prior)
+a = (v=1.0, ω=0.0)
+gps = [1.0, 0.0]
+bp, info = update_info(up, b, a, gps)
+
+position = mean(bp)[2:3]
+mean_heading = angle(sum(w * cis(p.s) for (p, w) in weighted_particles(bp)))
+```
+
+`displacement` uses the heading at the **start** of the step (`ψ`). The new
+heading (`ψp`) determines the next step's displacement. The GPS reading
+passes directly to the Kalman filter.
+
+An east-facing particle predicts a GPS reading centered at `[1, 0]`, while a
+north-facing one predicts `[0, 1]`. For both, the predicted GPS variance per
+axis is ``0.5^2 + 0.1^2 + 0.2^2 = 0.30`` (prior, motion and sensor noise).
+The squared errors for the reading `[1, 0]` are 0 and 2, so the east-facing
+particle receives ``\exp(2/(2 \times 0.30)) \approx 28`` times the weight
+of the north-facing one. Each Kalman filter also corrects its own position
+estimate. We disable resampling for this step to keep the weights visible.
+
+The joint coordinates are `[ψ, x, y]`, so `mean(bp)[2:3]` gives the estimated
+position, about `[0.98, 0.00]` m. The estimated heading is close to zero
+radians (east). We use a circular mean because angles just below `π` and
+just above `-π` represent nearly the same direction.
+
 ## Conditional update and proposals
 
 The three-argument constructor assumes `dynamics(s, a, rng)` can draw the
@@ -124,10 +196,10 @@ correction or for selecting a different filter at each transition.
 ## Joint moments
 
 For numeric states, `mean(bp)` returns a vector with the sampled coordinates
-first, followed by the conditional coordinates. In the example, `m[1]` is the
-expected direction and `m[2]` is the estimated position. The population
-covariance `cov(bp)` includes direction variance, position variance and the
-cross-covariance between them. `var(bp)` returns its diagonal.
+first, followed by the conditional coordinates. In the signed displacement
+example, `m[1]` is the expected direction and `m[2]` is the estimated position.
+The population covariance `cov(bp)` includes direction variance, position
+variance and the cross-covariance between them. `var(bp)` returns its diagonal.
 
 For normalized weights ``w_i``, let ``m_i = [s_i; μ_i]`` and ``m = \sum_i w_i m_i``.
 Each particle has a fixed sampled state and a conditional covariance ``Σ_i``.
