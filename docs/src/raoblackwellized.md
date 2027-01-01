@@ -1,11 +1,84 @@
 # Rao-Blackwellized Particle Filter
 
 Use a [`RaoBlackwellizedParticleFilter`](@ref) when you can track part of the
-state analytically given the path of the sampled part. Each particle carries
-the sampled state `s` and a conditional belief `θ`. For example, `s` could be a
+state analytically given the path of the sampled part. Each `RBParticle(s, θ)` pairs
+a sampled state `s` with a conditional belief `θ`. For example, `s` could be a
 robot pose and `θ` a map, or `s` a motion mode and `θ` a Gaussian position estimate.
 
-## A binary sensor
+## Conditional update and proposals
+
+Use `RaoBlackwellizedParticleFilter(dynamics, condition, n)` for `n` particles
+when the next sampled state `sp` depends only on the current sampled state
+`s` and action `a`. For each particle, `dynamics(s, a, rng)` draws `sp`.
+Given the observation `o`, `condition(θ, s, a, sp, o)` has two jobs.
+
+1. Predict the conditional belief given the sampled transition. Compute the
+   marginal likelihood of `o` under this prediction.
+2. Condition on `o` and return the posterior and the **log** marginal likelihood.
+   Using the posterior to score the same observation would count it twice.
+
+For a proposal that uses the observation or conditional statistics, call
+`RaoBlackwellizedParticleFilter(propose, n)`. The function
+`propose(p, a, o, rng)` returns a complete particle and the log increment
+
+``\log p(s',o \mid p,a) - \log q(s' \mid p,a,o).``
+
+Here `p` denotes the old particle and `q` the proposal distribution. Include any
+proposal correction exactly once. The updater adds the log prior weight.
+A custom particle can be any object that keeps the sampled state and its
+conditional belief together. Use fresh values or copy-on-write updates for
+mutable state because resampling can select an ancestor more than once.
+
+The result is a [`WeightedParticleBelief`](@ref) with normalized weights.
+The updater resamples **after** weighting, using [`low_variance_sample`](@ref)
+when the effective sample size falls below the threshold. The new weights are
+then uniform. A log increment of `-Inf` eliminates a particle. If the observation
+eliminates every particle, the update raises an error.
+
+## Gaussian conditional beliefs
+
+On Julia 1.9 or later, load GaussianFilters.jl and pass a Kalman, extended
+Kalman, or unscented Kalman filter directly to
+`RaoBlackwellizedParticleFilter(dynamics, filter, n)`. Each particle carries
+its own `GaussianBelief`. The filter predicts and corrects that belief and
+provides the predictive measurement distribution used to weight the particle.
+
+By default the filter receives the action and observation directly. The optional
+`control(s, a, sp)` and `measurement(s, a, sp, o)` functions can return scalars
+or vectors. For example, `measurement=(s,a,sp,o)->o-bias(sp)` removes a known
+sensor bias. The likelihood is evaluated on the supplied measurement. Use a
+custom `condition` for transformations that require an additional density
+correction or for selecting a different filter at each transition.
+[`ParticleFilters.gaussian_update`](@ref) is available inside these callbacks.
+
+## Joint moments
+
+For numeric states, `mean(b)` returns the sampled coordinates first, followed
+by the conditional coordinates. The population covariance `cov(b)` includes
+both the uncertainty within each particle and the variation across particles.
+`var(b)` returns its diagonal.
+
+For normalized weights ``w_i``, let ``m_i = [s_i; μ_i]`` and ``m = \sum_i w_i m_i``.
+Here ``s_i`` is the sampled state and ``μ_i`` and ``Σ_i`` are the conditional
+mean and covariance of particle ``i``.
+The law of total covariance gives
+
+```math
+C = \sum_i w_i \left[
+(m_i-m)(m_i-m)^\top +
+\begin{pmatrix}0 & 0 \\ 0 & \Sigma_i\end{pmatrix}
+\right].
+```
+
+For a custom conditional type, implement
+[`ParticleFilters.conditional_moments`](@ref) to return its mean vector and
+covariance matrix. For a symbolic sampled state such as `:reliable`, sum the
+weights of the relevant particles to obtain a probability. Joint numeric
+moments require an explicit numeric encoding.
+
+## Examples
+
+### A binary sensor
 
 A sensor is equally likely to be reliable or faulty. A reliable sensor reports
 the correct answer 90% of the time. A faulty sensor flips a fair coin. Initially
@@ -46,7 +119,36 @@ complete particles, for example
 An existing weighted belief with the requested particle count keeps its weights.
 The standard `runfilter` interface also works.
 
-## Continuous localization with a unicycle
+### One-dimensional motion with a changing direction
+
+The sampled direction (`-1` or `+1`) sets the sign of a displacement.
+A Kalman filter estimates position from noisy position measurements.
+
+```julia
+using ParticleFilters, POMDPTools, Random, Statistics
+using ParticleFilters: RBParticle
+import GaussianFilters as GF
+
+mat(x) = fill(x, 1, 1)
+kf = GF.KalmanFilter(GF.LinearDynamicsModel(mat(1.0), mat(1.0), mat(0.1)),
+                     GF.LinearObservationModel(mat(1.0), mat(0.5)))
+direction(s, a, rng) = rand(rng) < 0.1 ? -s : s
+up = RaoBlackwellizedParticleFilter(direction, kf, 1000;
+    control=(s, a, sp)->sp*a, rng=MersenneTwister(42))
+prior = ImplicitDistribution(rng -> RBParticle(rand(rng, (-1, 1)),
+                                              GF.GaussianBelief([0.0], mat(0.4))))
+b = initialize_belief(up, prior)
+bp, info = update_info(up, b, 1.0, 0.7)
+m = mean(bp)
+C = cov(bp)
+p_right = (1 + m[1])/2  # direction is encoded as -1 or +1
+```
+
+Here `m[1]` is the expected direction and `m[2]` is the estimated position.
+Since the direction is either `-1` or `+1`, its mean is `2*p_right - 1`.
+The entry `C[1, 2]` gives the covariance between direction and position.
+
+### Continuous localization with a unicycle
 
 A robot moves forward for one second and gets a noisy GPS reading of its
 position. How can that reading tell us which way the robot is facing?
@@ -117,106 +219,6 @@ The joint coordinates are `[ψ, x, y]`, so `mean(bp)[2:3]` gives the estimated
 position, about `[0.98, 0.00]` m. The estimated heading is close to zero
 radians (east). We use a circular mean because angles just below `π` and
 just above `-π` represent nearly the same direction.
-
-## Conditional update and proposals
-
-The three-argument constructor assumes `dynamics(s, a, rng)` can draw the
-next sampled state from the transition given `s` and the action alone.
-`condition(θ, s, a, sp, o)` has two jobs.
-
-1. Predict the conditional belief given the sampled transition. Compute the
-   marginal likelihood of `o` under this prediction.
-2. Condition on `o` and return the posterior and the **log** marginal likelihood.
-   Using the posterior to score the same observation would count it twice.
-
-For a proposal that uses the observation or conditional statistics, call
-`RaoBlackwellizedParticleFilter(propose, n)`. The function
-`propose(p, a, o, rng)` returns a complete particle and the log increment
-
-``\log p(s',o \mid p,a) - \log q(s' \mid p,a,o).``
-
-Here `p` denotes the old particle and `q` the proposal distribution. Include any
-proposal correction exactly once. The updater adds the log prior weight.
-A custom particle can be any object that keeps the sampled state and its
-conditional belief together. Use fresh values or copy-on-write updates for
-mutable state because resampling can select an ancestor more than once.
-
-The result is a [`WeightedParticleBelief`](@ref) with normalized weights.
-The updater resamples **after** weighting, using [`low_variance_sample`](@ref)
-when the effective sample size falls below the threshold. The new weights are
-then uniform. A log increment of `-Inf` eliminates a particle. If the observation
-eliminates every particle, the update raises an error.
-
-### When the sampled transition depends on the conditional state
-
-Suppose an unknown, constant velocity ``x`` determines the next sampled position
-``s' = s + x + ε``, and the sensor measures ``o = x + η``. Both noises are
-independent standard Gaussians. If velocity has conditional distribution
-``N(μ,P)``, draw ``s'`` from ``N(s + μ, P+1)`` in a custom `propose` function.
-First update the velocity belief using the displacement `sp-s` as a measurement,
-then update it using `o`. Return only the second log likelihood. The first
-likelihood cancels against the proposal density. The simple `dynamics` callback
-cannot perform this conditioning because it receives only the sampled state.
-
-## Gaussian conditional beliefs
-
-On Julia 1.9 or later you can pass a GaussianFilters.jl Kalman, extended Kalman,
-or unscented Kalman filter directly. In this example the sampled direction sets
-the sign of a displacement. A Kalman filter estimates position using noisy
-position measurements.
-
-```julia
-using ParticleFilters, POMDPTools, Random, Statistics
-using ParticleFilters: RBParticle
-import GaussianFilters as GF
-
-mat(x) = fill(x, 1, 1)
-kf = GF.KalmanFilter(GF.LinearDynamicsModel(mat(1.0), mat(1.0), mat(0.1)),
-                     GF.LinearObservationModel(mat(1.0), mat(0.5)))
-direction(s, a, rng) = rand(rng) < 0.1 ? -s : s
-up = RaoBlackwellizedParticleFilter(direction, kf, 1000;
-    control=(s, a, sp)->sp*a, rng=MersenneTwister(42))
-prior = ImplicitDistribution(rng -> RBParticle(rand(rng, (-1, 1)),
-                                              GF.GaussianBelief([0.0], mat(0.4))))
-b = initialize_belief(up, prior)
-bp, info = update_info(up, b, 1.0, 0.7)
-m = mean(bp)
-C = cov(bp)
-p_right = (1 + m[1])/2  # direction is encoded as -1 or +1
-```
-
-By default the filter receives the action and observation directly. The optional
-`control(s, a, sp)` and `measurement(s, a, sp, o)` functions can return scalars
-or vectors. For example, `measurement=(s,a,sp,o)->o-bias(sp)` removes a known
-sensor bias. The likelihood is evaluated on the supplied measurement. Use a
-custom `condition` for transformations that require an additional density
-correction or for selecting a different filter at each transition.
-[`ParticleFilters.gaussian_update`](@ref) is available inside these callbacks.
-
-## Joint moments
-
-For numeric states, `mean(bp)` returns a vector with the sampled coordinates
-first, followed by the conditional coordinates. In the signed displacement
-example, `m[1]` is the expected direction and `m[2]` is the estimated position.
-The population covariance `cov(bp)` includes direction variance, position
-variance and the cross-covariance between them. `var(bp)` returns its diagonal.
-
-For normalized weights ``w_i``, let ``m_i = [s_i; μ_i]`` and ``m = \sum_i w_i m_i``.
-Each particle has a fixed sampled state and a conditional covariance ``Σ_i``.
-The law of total covariance gives
-
-```math
-C = \sum_i w_i \left[
-(m_i-m)(m_i-m)^\top +
-\begin{pmatrix}0 & 0 \\ 0 & \Sigma_i\end{pmatrix}
-\right].
-```
-
-For a custom conditional type, implement
-[`ParticleFilters.conditional_moments`](@ref) to return its mean vector and
-covariance matrix. For a symbolic sampled state such as `:reliable`, sum the
-weights of the relevant particles to obtain a probability. Joint numeric
-moments require an explicit numeric encoding.
 
 ## Reference
 
