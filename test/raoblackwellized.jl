@@ -2,6 +2,12 @@ module RBPFTests
 
 using Test, Random, ParticleFilters, POMDPTools, Distributions
 using ParticleFilters: RBParticle
+using Statistics
+
+struct TargetBelief
+    q::Float64
+end
+ParticleFilters.conditional_moments(θ::TargetBelief) = ([θ.q], fill(θ.q*(1-θ.q), 1, 1))
 
 @testset "Rao-Blackwellized particle filter" begin
     @testset "exact joint posterior over two hidden bits" begin
@@ -92,6 +98,19 @@ using ParticleFilters: RBParticle
         @test particles(bs[1]) == particles(expected)
         @test all(p -> p.θ > 0, particles(bs[2]))
         @test all(p -> p.θ == 0, particles(b))
+    end
+
+    @testset "conditional moments without GaussianFilters" begin
+        ps = [RBParticle(-1, TargetBelief(0.25)), RBParticle(1, TargetBelief(0.75))]
+        for b in (ParticleCollection(ps), WeightedParticleBelief(ps, [2.0, 2.0]))
+            @test mean(b) ≈ [0.0, 0.5]
+            @test cov(b) ≈ [1.0 0.25; 0.25 0.25]
+            @test var(b) ≈ [1.0, 0.25]
+        end
+        @test_throws ArgumentError mean(WeightedParticleBelief(ps, [0.0, 0.0]))
+        @test_throws ArgumentError cov(WeightedParticleBelief(ps, [-1.0, 2.0]))
+        @test_throws ArgumentError mean(ParticleCollection([RBParticle(:left, TargetBelief(0.2))]))
+        @test_throws ArgumentError mean(ParticleCollection([RBParticle(1, 0.2)]))
     end
 end
 

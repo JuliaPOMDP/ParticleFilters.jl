@@ -4,6 +4,11 @@
 A sampled state `s` and the conditional belief `θ` given its sampled history.
 A draw from a particle belief returns this entire pair. Treat both fields as
 read-only because several descendants can share an ancestor after resampling.
+
+For real scalar or vector sampled states, `Statistics.mean(b)` and
+`Statistics.cov(b)` summarize the joint state in sampled-then-conditional
+order. The covariance includes within-particle and between-particle uncertainty.
+See [`ParticleFilters.conditional_moments`](@ref) for the conditional interface.
 """
 struct RBParticle{S,T}
     s::S
@@ -12,6 +17,7 @@ end
 
 """
     RaoBlackwellizedParticleFilter(dynamics, condition, n; resample_threshold=0.5, rng=Random.default_rng())
+    RaoBlackwellizedParticleFilter(dynamics, filter, n; control, measurement, resample_threshold, rng)
     RaoBlackwellizedParticleFilter(propose, n; resample_threshold=0.5, rng=Random.default_rng())
 
 Build a POMDPs.jl updater that samples one part of the state and tracks a
@@ -22,6 +28,13 @@ For a bootstrap proposal, `dynamics(s, a, rng)` draws the next sampled state
 `sp`. The function `condition(θ, s, a, sp, o)` predicts and corrects the
 conditional belief and returns `(θp, loglik)`. Compute the observation log
 likelihood by marginalizing over the *predicted* conditional belief.
+
+With GaussianFilters.jl loaded on Julia 1.9+, pass a Kalman, extended Kalman
+or unscented Kalman filter directly as `filter`. The optional functions
+`control(s, a, sp)` and `measurement(s, a, sp, o)` return the control and
+measurement supplied to the filter. They default to `a` and `o`, respectively.
+Scalar inputs are wrapped as one-element vectors. For example, use
+`control=(s, a, sp)->sp*a` for a signed displacement.
 
 For other proposals, `propose(p, a, o, rng)` returns a complete updated particle
 and the log importance increment, including the transition-to-proposal density
@@ -116,7 +129,7 @@ end
     ParticleFilters.gaussian_update(filter, belief, control, observation)
 
 Return the updated Gaussian belief and predictive log likelihood for a
-`GaussianFilters.KalmanFilter` or `GaussianFilters.UnscentedKalmanFilter`.
+GaussianFilters.jl Kalman, extended Kalman or unscented Kalman filter.
 Use this inside a conditional update to select a filter or control based on
 the sampled transition. Requires Julia 1.9 or newer and `import GaussianFilters`.
 """

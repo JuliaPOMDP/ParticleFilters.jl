@@ -42,7 +42,7 @@ and raises the probability of a target to 0.4375.
 
 For a larger model, use `initialize_belief(up, d)` with a distribution over
 complete particles, for example
-`d = ImplicitDistribution(rng -> RBParticle(rand(rng, Bool), 0.25))`.
+`d = ImplicitDistribution(rng -> RBParticle(rand(rng, (:reliable, :faulty)), 0.25))`.
 An existing weighted belief with the requested particle count keeps its weights.
 The standard `runfilter` interface also works.
 
@@ -75,33 +75,76 @@ when the effective sample size falls below the threshold. The new weights are
 then uniform. A log increment of `-Inf` eliminates a particle. If the observation
 eliminates every particle, the update raises an error.
 
+### When the sampled transition depends on the conditional state
+
+Suppose an unknown, constant velocity ``x`` determines the next sampled position
+``s' = s + x + ε``, and the sensor measures ``o = x + η``. Both noises are
+independent standard Gaussians. If velocity has conditional distribution
+``N(μ,P)``, draw ``s'`` from ``N(s + μ, P+1)`` in a custom `propose` function.
+First update the velocity belief using the displacement `sp-s` as a measurement,
+then update it using `o`. Return only the second log likelihood. The first
+likelihood cancels against the proposal density. The simple `dynamics` callback
+cannot perform this conditioning because it receives only the sampled state.
+
 ## Gaussian conditional beliefs
 
-With Julia 1.9 or later, importing GaussianFilters.jl enables
-[`ParticleFilters.gaussian_update`](@ref). The following example samples a
-direction and tracks position with a Kalman filter. The direction sets the
-sign of the control. The observation is a noisy measurement of position.
+On Julia 1.9 or later you can pass a GaussianFilters.jl Kalman, extended Kalman,
+or unscented Kalman filter directly. In this example the sampled direction sets
+the sign of a displacement. A Kalman filter estimates position using noisy
+position measurements.
 
 ```julia
-using ParticleFilters, POMDPTools, Random
-using ParticleFilters: RBParticle, gaussian_update
+using ParticleFilters, POMDPTools, Random, Statistics
+using ParticleFilters: RBParticle
 import GaussianFilters as GF
 
 mat(x) = fill(x, 1, 1)
 kf = GF.KalmanFilter(GF.LinearDynamicsModel(mat(1.0), mat(1.0), mat(0.1)),
-                     GF.LinearObservationModel(mat(1.0), mat(0.2)))
+                     GF.LinearObservationModel(mat(1.0), mat(0.5)))
 direction(s, a, rng) = rand(rng) < 0.1 ? -s : s
-position(θ, s, a, sp, o) = gaussian_update(kf, θ, [sp*a], [o])
-up = RaoBlackwellizedParticleFilter(direction, position, 100; rng=MersenneTwister(1))
-d = ImplicitDistribution(rng -> RBParticle(rand(rng, (-1, 1)),
-                                         GF.GaussianBelief([0.0], mat(0.5))))
-b = initialize_belief(up, d)
-bp, info = update_info(up, b, 0.4, 0.1)
+up = RaoBlackwellizedParticleFilter(direction, kf, 1000;
+    control=(s, a, sp)->sp*a, rng=MersenneTwister(42))
+prior = ImplicitDistribution(rng -> RBParticle(rand(rng, (-1, 1)),
+                                              GF.GaussianBelief([0.0], mat(0.4))))
+b = initialize_belief(up, prior)
+bp, info = update_info(up, b, 1.0, 0.7)
+m = mean(bp)
+C = cov(bp)
+p_right = (1 + m[1])/2  # direction is encoded as -1 or +1
 ```
 
-The helper uses the predicted measurement and innovation covariance returned
-by `GaussianFilters.update_with_info`. It supports the linear Kalman filter and
-the unscented Kalman filter. The latter gives an approximate likelihood.
+By default the filter receives the action and observation directly. The optional
+`control(s, a, sp)` and `measurement(s, a, sp, o)` functions can return scalars
+or vectors. For example, `measurement=(s,a,sp,o)->o-bias(sp)` removes a known
+sensor bias. The likelihood is evaluated on the supplied measurement. Use a
+custom `condition` for transformations that require an additional density
+correction or for selecting a different filter at each transition.
+[`ParticleFilters.gaussian_update`](@ref) is available inside these callbacks.
+
+## Joint moments
+
+For numeric states, `mean(bp)` returns a vector with the sampled coordinates
+first, followed by the conditional coordinates. In the example, `m[1]` is the
+expected direction and `m[2]` is the estimated position. The population
+covariance `cov(bp)` includes direction variance, position variance and the
+cross-covariance between them. `var(bp)` returns its diagonal.
+
+For normalized weights ``w_i``, let ``m_i = [s_i; μ_i]`` and ``m = \sum_i w_i m_i``.
+Each particle has a fixed sampled state and a conditional covariance ``Σ_i``.
+The law of total covariance gives
+
+```math
+C = \sum_i w_i \left[
+(m_i-m)(m_i-m)^\top +
+\begin{pmatrix}0 & 0 \\ 0 & \Sigma_i\end{pmatrix}
+\right].
+```
+
+For a custom conditional type, implement
+[`ParticleFilters.conditional_moments`](@ref) to return its mean vector and
+covariance matrix. For a symbolic sampled state such as `:reliable`, sum the
+weights of the relevant particles to obtain a probability. Joint numeric
+moments require an explicit numeric encoding.
 
 ## Reference
 
@@ -109,4 +152,5 @@ the unscented Kalman filter. The latter gives an approximate likelihood.
 RaoBlackwellizedParticleFilter
 ParticleFilters.RBParticle
 ParticleFilters.gaussian_update
+ParticleFilters.conditional_moments
 ```
