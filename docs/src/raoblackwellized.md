@@ -5,35 +5,35 @@ state analytically given the path of the sampled part. Each `RBParticle(s, θ)` 
 a sampled state `s` with a conditional belief `θ`. For example, `s` could be a
 robot pose and `θ` a map, or `s` a motion mode and `θ` a Gaussian position estimate.
 
-## Conditional update and proposals
+## Conditional update
 
-Use `RaoBlackwellizedParticleFilter(dynamics, condition, n)` for `n` particles
-when the next sampled state `sp` depends only on the current sampled state
-`s` and action `a`. For each particle, `dynamics(s, a, rng)` draws `sp`.
-Given the observation `o`, `condition(θ, s, a, sp, o)` has two jobs.
+Construct a Rao-Blackwellized particle filter with `n` particles using
 
-1. Predict the conditional belief given the sampled transition. Compute the
-   marginal likelihood of `o` under this prediction.
-2. Condition on `o` and return the posterior and the **log** marginal likelihood.
-   Using the posterior to score the same observation would count it twice.
+```julia
+up = RaoBlackwellizedParticleFilter(dynamics, condition, n)
+```
 
-For a proposal that uses the observation or conditional statistics, call
-`RaoBlackwellizedParticleFilter(propose, n)`. The function
-`propose(p, a, o, rng)` returns a complete particle and the log increment
+For each particle `RBParticle(s, θ)`, the updater calls two functions.
 
-``\log p(s',o \mid p,a) - \log q(s' \mid p,a,o).``
+- `dynamics(s, a, rng)` samples the next state `sp` given only the current
+  sampled state `s` and action `a`.
+- `condition(θ, s, a, sp, o)` returns the updated conditional belief `θp` and
+  the log marginal likelihood `loglik` of the observation `o`.
 
-Here `p` denotes the old particle and `q` the proposal distribution. Include any
-proposal correction exactly once. The updater adds the log prior weight.
-A custom particle can be any object that keeps the sampled state and its
-conditional belief together. Use fresh values or copy-on-write updates for
-mutable state because resampling can select an ancestor more than once.
+Use the following template for `condition`.
 
-The result is a [`WeightedParticleBelief`](@ref) with normalized weights.
-The updater resamples **after** weighting, using [`low_variance_sample`](@ref)
-when the effective sample size falls below the threshold. The new weights are
-then uniform. A log increment of `-Inf` eliminates a particle. If the observation
-eliminates every particle, the update raises an error.
+```julia
+function condition(θ, s, a, sp, o)
+    # Predict the conditional belief given the sampled transition.
+    # Compute loglik from the predicted belief.
+    # Update the predicted belief with o to obtain θp.
+    return θp, loglik
+end
+```
+
+Compute the marginal likelihood using the **predicted conditional belief**,
+before incorporating `o`. Using the posterior would count the observation
+twice. The updater uses `loglik` to update the particle weight automatically.
 
 ## Gaussian conditional beliefs
 
