@@ -40,16 +40,17 @@ twice. The updater uses `loglik` to update the particle weight automatically.
 On Julia 1.9 or later, load GaussianFilters.jl and pass a Kalman, extended
 Kalman, or unscented Kalman filter directly to
 `RaoBlackwellizedParticleFilter(dynamics, filter, n)`. Each particle carries
-its own `GaussianBelief`. The filter predicts and corrects that belief and
-provides the predictive measurement distribution used to weight the particle.
+its own `GaussianBelief`.
 
-By default the filter receives the action and observation directly. The optional
-`control(s, a, sp)` and `measurement(s, a, sp, o)` functions can return scalars
-or vectors. For example, `measurement=(s,a,sp,o)->o-bias(sp)` removes a known
-sensor bias. The likelihood is evaluated on the supplied measurement. Use a
-custom `condition` for transformations that require an additional density
-correction or for selecting a different filter at each transition.
-[`ParticleFilters.gaussian_update`](@ref) is available inside these callbacks.
+By default, the Gaussian filter receives the action `a` and observation `o`
+directly. Two optional functions let you customize these inputs.
+
+- `control(s, a, sp)` converts the action into the control input for the Gaussian filter.
+- `measurement(s, a, sp, o)` converts the observation into the measurement for the Gaussian filter.
+
+Both functions can return scalars or vectors. For each particle, the RBPF
+automatically updates the conditional belief and computes the log marginal
+likelihood of the supplied measurement.
 
 ## Joint moments
 
