@@ -165,7 +165,7 @@ kf = GF.KalmanFilter(GF.LinearDynamicsModel(I2, I2, Q),
 heading(ψ, a, rng) = rem2pi(ψ + a.ω*dt + 0.05*randn(rng), RoundNearest)
 displacement(ψ, a, ψp) = a.v * dt * [cos(ψ), sin(ψ)]
 up = RaoBlackwellizedParticleFilter(heading, kf, 1000;
-    control=displacement, resample_threshold=0, rng=MersenneTwister(42))
+    control=displacement, rng=MersenneTwister(42))
 
 prior = ImplicitDistribution(rng -> RBParticle(2π*rand(rng) - π,
     GF.GaussianBelief(zeros(2), 0.5^2 * I2)))

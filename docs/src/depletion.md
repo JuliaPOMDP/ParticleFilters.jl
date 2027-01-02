@@ -2,7 +2,7 @@
 
 Many of the most common problems with particle filters are related to particle depletion, that is, a lack of particles corresponding to the true state. In many cases, it is not difficult to overcome these problems, but domain-specific heuristics are often more effective than generic approaches.
 
-The recommended way to handle particle depletion in a [`BootstrapFilter`](@ref) or [`BasicParticleFilter`](@ref) is to add a postprocessing step. In the `BasicParticleFilter`, this is a required argument; in the `BootstrapFilter`, it is an optional keyword argument.
+The recommended way to handle particle depletion in a [`BootstrapFilter`](@ref), [`RaoBlackwellizedParticleFilter`](@ref) or [`BasicParticleFilter`](@ref) is to add a postprocessing step. In the `BasicParticleFilter`, this is a required argument; in the other two, it is an optional keyword argument.
 
 A postprocessing function takes 6 arguments:
 ```julia
