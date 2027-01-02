@@ -123,41 +123,6 @@ A positive reading has probability 0.3 under the reliable sensor and 0.5
 under the faulty one. It lowers the probability of a reliable sensor to 0.375
 and raises the probability of a target to 0.4375.
 
-For a larger model, use `initialize_belief(up, d)` with a distribution over
-complete particles, for example
-`d = ImplicitDistribution(rng -> RBParticle(rand(rng, (:reliable, :faulty)), 0.25))`.
-An existing weighted belief with the requested particle count keeps its weights.
-The standard `runfilter` interface also works.
-
-### One-dimensional motion with a changing direction
-
-The sampled direction (`-1` or `+1`) sets the sign of a displacement.
-A Kalman filter estimates position from noisy position measurements.
-
-```julia
-using ParticleFilters, POMDPTools, Random, Statistics
-using ParticleFilters: RBParticle
-import GaussianFilters as GF
-
-mat(x) = fill(x, 1, 1)
-kf = GF.KalmanFilter(GF.LinearDynamicsModel(mat(1.0), mat(1.0), mat(0.1)),
-                     GF.LinearObservationModel(mat(1.0), mat(0.5)))
-direction(s, a, rng) = rand(rng) < 0.1 ? -s : s
-up = RaoBlackwellizedParticleFilter(direction, kf, 1000;
-    control=(s, a, sp)->sp*a, rng=MersenneTwister(42))
-prior = ImplicitDistribution(rng -> RBParticle(rand(rng, (-1, 1)),
-                                              GF.GaussianBelief([0.0], mat(0.4))))
-b = initialize_belief(up, prior)
-bp, info = update_info(up, b, 1.0, 0.7)
-m = mean(bp)
-C = cov(bp)
-p_right = (1 + m[1])/2  # direction is encoded as -1 or +1
-```
-
-Here `m[1]` is the expected direction and `m[2]` is the estimated position.
-Since the direction is either `-1` or `+1`, its mean is `2*p_right - 1`.
-The entry `C[1, 2]` gives the covariance between direction and position.
-
 ### Continuous localization with a unicycle
 
 A robot moves forward for one second and gets a noisy GPS reading of its
@@ -216,19 +181,6 @@ mean_heading = angle(sum(w * cis(p.s) for (p, w) in weighted_particles(bp)))
 `displacement` uses the heading at the **start** of the step (`ψ`). The new
 heading (`ψp`) determines the next step's displacement. The GPS reading
 passes directly to the Kalman filter.
-
-An east-facing particle predicts a GPS reading centered at `[1, 0]`, while a
-north-facing one predicts `[0, 1]`. For both, the predicted GPS variance per
-axis is ``0.5^2 + 0.1^2 + 0.2^2 = 0.30`` (prior, motion and sensor noise).
-The squared errors for the reading `[1, 0]` are 0 and 2, so the east-facing
-particle receives ``\exp(2/(2 \times 0.30)) \approx 28`` times the weight
-of the north-facing one. Each Kalman filter also corrects its own position
-estimate. We disable resampling for this step to keep the weights visible.
-
-The joint coordinates are `[ψ, x, y]`, so `mean(bp)[2:3]` gives the estimated
-position, about `[0.98, 0.00]` m. The estimated heading is close to zero
-radians (east). We use a circular mean because angles just below `π` and
-just above `-π` represent nearly the same direction.
 
 ## Reference
 
