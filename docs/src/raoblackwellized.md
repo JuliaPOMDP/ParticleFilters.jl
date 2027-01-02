@@ -3,7 +3,7 @@
 Use a [`RaoBlackwellizedParticleFilter`](@ref) when you can track part of the
 state analytically given the path of the sampled part. Each `RBParticle(s, θ)` pairs
 a sampled state `s` with a conditional belief `θ`. For example, `s` could be a
-robot pose and `θ` a map, or `s` a motion mode and `θ` a Gaussian position estimate.
+robot pose and `θ` a belief over the map, as in FastSLAM.
 
 ## Conditional update
 
