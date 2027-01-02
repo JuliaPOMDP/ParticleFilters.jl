@@ -6,6 +6,8 @@ Additionally, an important requirement for a particle filter is efficient resamp
 
 Dynamics and measurement models for the filters can be specified with a few functions or a [`POMDP`](https://github.com/JuliaPOMDP/POMDPs.jl). The simplest Bootstrap Particle filter can be constructed with [`BootstrapFilter`](@ref). [`BasicParticleFilter`](@ref) provides a more flexible structure.
 
+Use a [Rao-Blackwellized Particle Filter](@ref) when part of the state has a tractable conditional distribution.
+
 There are [tutorials](/notebooks) for three ways to use the particle filters:
 1. As an [estimator for feedback control](@ref Example:-Feedback-Control),
 2. to [filter time-series measurements](@ref Example:-Filtering-Preexisting-Data), and
