@@ -54,28 +54,37 @@ likelihood of the supplied measurement.
 
 ## Joint moments
 
-For numeric states, `mean(b)` returns the sampled coordinates first, followed
-by the conditional coordinates. The population covariance `cov(b)` includes
-both the uncertainty within each particle and the variation across particles.
-`var(b)` returns its diagonal.
+For numeric states, `mean(b)` returns the joint mean, `cov(b)` returns the
+population covariance, and `var(b)` returns its diagonal.
 
-For normalized weights ``w_i``, let ``m_i = [s_i; μ_i]`` and ``m = \sum_i w_i m_i``.
-Here ``s_i`` is the sampled state and ``μ_i`` and ``Σ_i`` are the conditional
-mean and covariance of particle ``i``.
-The law of total covariance gives
+Particle ``i`` carries a sampled state ``s_i`` and a conditional belief with
+mean ``\mu_i`` and covariance ``\Sigma_i``. To compute `mean(b)`, stack each
+sampled state above its conditional mean, then average the resulting vectors
+using the normalized particle weights ``w_i``.
 
 ```math
-C = \sum_i w_i \left[
-(m_i-m)(m_i-m)^\top +
-\begin{pmatrix}0 & 0 \\ 0 & \Sigma_i\end{pmatrix}
-\right].
+m_i = \begin{pmatrix} s_i \\ \mu_i \end{pmatrix},
+\qquad
+m = \sum_i w_i m_i.
 ```
 
-For a custom conditional type, implement
-[`ParticleFilters.conditional_moments`](@ref) to return its mean vector and
-covariance matrix. For a symbolic sampled state such as `:reliable`, sum the
-weights of the relevant particles to obtain a probability. Joint numeric
-moments require an explicit numeric encoding.
+The law of total covariance splits `cov(b)` into two terms.
+
+```math
+C =
+\underbrace{\sum_i w_i (m_i-m)(m_i-m)^\top}_{\text{between particles}}
++
+\underbrace{\sum_i w_i
+\begin{pmatrix}0 & 0 \\ 0 & \Sigma_i\end{pmatrix}}_{\text{within particles}}.
+```
+
+- **Between particles.** The first term measures how the joint means ``m_i``
+  vary around ``m``. It also captures the cross-covariance between the sampled
+  state variables and the state variables estimated by the conditional filter.
+- **Within particles.** The second term averages the uncertainty remaining
+  in each conditional belief. Within a particle, ``s_i`` is fixed, so it has
+  zero variance and zero covariance with every other state variable.
+  This leaves ``\Sigma_i`` in the lower-right block and zeros everywhere else.
 
 ## Examples
 
